@@ -34,7 +34,10 @@ class BudgetService:
 
     def create_budget(self, data: BudgetCreate) -> Budget:
         self._validate_budget(data.category_id, data.year, data.month)
-        return self.budget_repo.create(data)
+        budget = self.budget_repo.create(data)
+        self.db.commit()
+        self.db.refresh(budget)
+        return budget
 
     def get_budget(self, budget_id: int) -> Budget:
         budget = self.budget_repo.get_by_id(budget_id)
@@ -79,8 +82,12 @@ class BudgetService:
 
     def update_budget(self, budget_id: int, data: BudgetUpdate) -> Budget:
         budget = self.get_budget(budget_id)
-        return self.budget_repo.update(budget, data)
+        budget = self.budget_repo.update(budget, data)
+        self.db.commit()
+        self.db.refresh(budget)
+        return budget
 
     def delete_budget(self, budget_id: int) -> None:
         budget = self.get_budget(budget_id)
         self.budget_repo.delete(budget)
+        self.db.commit()

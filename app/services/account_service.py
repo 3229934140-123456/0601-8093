@@ -32,7 +32,10 @@ class AccountService:
                     detail="资产账户初始余额不能为负数",
                 )
 
-        return self.repo.create(data)
+        account = self.repo.create(data)
+        self.db.commit()
+        self.db.refresh(account)
+        return account
 
     def get_account(self, account_id: int) -> Account:
         account = self.repo.get_by_id(account_id)
@@ -60,8 +63,12 @@ class AccountService:
                     detail="信用额度必须大于0",
                 )
 
-        return self.repo.update(account, data)
+        account = self.repo.update(account, data)
+        self.db.commit()
+        self.db.refresh(account)
+        return account
 
     def delete_account(self, account_id: int) -> None:
         account = self.get_account(account_id)
         self.repo.delete(account)
+        self.db.commit()

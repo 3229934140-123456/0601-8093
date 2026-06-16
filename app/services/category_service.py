@@ -23,7 +23,10 @@ class CategoryService:
                     status_code=400,
                     detail="子分类类型必须与父分类一致",
                 )
-        return self.repo.create(data)
+        category = self.repo.create(data)
+        self.db.commit()
+        self.db.refresh(category)
+        return category
 
     def get_category(self, category_id: int) -> Category:
         category = self.repo.get_by_id(category_id)
@@ -48,7 +51,10 @@ class CategoryService:
 
     def update_category(self, category_id: int, data: CategoryUpdate) -> Category:
         category = self.get_category(category_id)
-        return self.repo.update(category, data)
+        category = self.repo.update(category, data)
+        self.db.commit()
+        self.db.refresh(category)
+        return category
 
     def delete_category(self, category_id: int) -> None:
         category = self.get_category(category_id)
@@ -59,3 +65,4 @@ class CategoryService:
                 detail="存在子分类，无法删除，请先删除子分类",
             )
         self.repo.delete(category)
+        self.db.commit()

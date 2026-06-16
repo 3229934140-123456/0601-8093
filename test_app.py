@@ -112,7 +112,19 @@ def main():
         print(f"   - 餐饮: {food_budget.amount}元")
         print(f"   - 购物: {shopping_budget.amount}元")
 
-        print_separator("4. 记录收入（工资入账到银行卡）")
+        print_separator("4. 验证数据持久化：重新查询列表，确认数据已落盘")
+        all_accounts = account_service.list_accounts()
+        print(f"   查询到 {len(all_accounts)} 个账户: {[a.name for a in all_accounts]}")
+        all_categories = category_service.list_categories()
+        print(f"   查询到 {len(all_categories)} 个分类: {[c.name for c in all_categories]}")
+        all_budgets = budget_service.list_budgets(current_year, current_month)
+        print(f"   查询到 {len(all_budgets)} 个预算")
+        assert len(all_accounts) == 3, "账户数不对"
+        assert len(all_categories) == 4, "分类数不对"
+        assert len(all_budgets) == 2, "预算数不对"
+        print(f"   ✅ 数据持久化验证通过")
+
+        print_separator("5. 记录收入（工资入账到银行卡）")
         income_tx, alert = transaction_service.create_transaction(
             TransactionCreate(
                 type=TransactionType.INCOME,
@@ -129,7 +141,7 @@ def main():
         if alert:
             print(f"   ⚠️  {alert.message}")
 
-        print_separator("5. 记录现金支出（餐饮）- 测试预算正常范围")
+        print_separator("6. 记录现金支出（餐饮）- 测试预算正常范围")
         expense_tx, alert = transaction_service.create_transaction(
             TransactionCreate(
                 type=TransactionType.EXPENSE,
@@ -148,7 +160,7 @@ def main():
         else:
             print(f"   ✅ 预算充足，无需提醒")
 
-        print_separator("6. 转账（银行卡 → 现金）- 测试双账户同时更新")
+        print_separator("7. 转账（银行卡 → 现金）- 资产账户间转账")
         print(f"   转账前: 银行卡={bank.balance}, 现金={cash.balance}")
         transfer_tx, alert = transaction_service.create_transaction(
             TransactionCreate(
@@ -163,9 +175,11 @@ def main():
         cash = account_service.get_account(cash.id)
         print(f"✅ 转账: {transfer_tx.amount}元 (银行卡→现金)")
         print(f"   转账后: 银行卡={bank.balance}, 现金={cash.balance}")
-        print(f"   ✅ 两账户余额同时更新，总额不变: {bank.balance + cash.balance}")
+        assert bank.balance == 64500.0, f"银行卡余额应为64500，实际{bank.balance}"
+        assert cash.balance == 1450.0, f"现金余额应为1450，实际{cash.balance}"
+        print(f"   ✅ 两账户余额同时更新，资产账户间转账正确")
 
-        print_separator("7. 信用卡消费 - 测试负债账户余额语义")
+        print_separator("8. 信用卡消费 - 测试负债账户支出语义")
         print(f"   消费前: 信用卡已消费={credit_card.balance}, 可用={credit_card.available_balance}")
         credit_tx, alert = transaction_service.create_transaction(
             TransactionCreate(
@@ -180,11 +194,53 @@ def main():
         credit_card = account_service.get_account(credit_card.id)
         print(f"✅ 信用卡消费: {credit_tx.amount}元")
         print(f"   消费后: 已消费(负债)={credit_card.balance}, 可用额度={credit_card.available_balance}")
+        assert credit_card.balance == 1200.0, f"信用卡负债应为1200，实际{credit_card.balance}"
+        assert credit_card.available_balance == 28800.0, f"可用额度应为28800，实际{credit_card.available_balance}"
         print(f"   ✅ 信用卡余额增加表示负债增加，可用额度减少")
         if alert:
             print(f"   ⚠️  {alert.message}")
 
-        print_separator("8. 测试预算超支提醒 - 大笔餐饮支出")
+        print_separator("9. 银行卡→信用卡还款 - 负债账户作为转账目标")
+        print(f"   还款前: 银行卡={bank.balance}, 信用卡已消费={credit_card.balance}, 可用={credit_card.available_balance}")
+        repay_tx, _ = transaction_service.create_transaction(
+            TransactionCreate(
+                type=TransactionType.TRANSFER,
+                amount=500.0,
+                account_id=bank.id,
+                to_account_id=credit_card.id,
+                note="还信用卡500元",
+            )
+        )
+        bank = account_service.get_account(bank.id)
+        credit_card = account_service.get_account(credit_card.id)
+        print(f"✅ 还款: {repay_tx.amount}元 (银行卡→信用卡)")
+        print(f"   还款后: 银行卡={bank.balance}, 信用卡已消费={credit_card.balance}, 可用={credit_card.available_balance}")
+        assert bank.balance == 64000.0, f"银行卡余额应为64000，实际{bank.balance}"
+        assert credit_card.balance == 700.0, f"信用卡负债应为700(1200-500)，实际{credit_card.balance}"
+        assert credit_card.available_balance == 29300.0, f"可用额度应为29300，实际{credit_card.available_balance}"
+        print(f"   ✅ 还款后信用卡负债下降、可用额度回升")
+
+        print_separator("10. 信用卡→银行卡转出 - 负债账户作为转账源（取现/溢缴款退回）")
+        print(f"   转出前: 银行卡={bank.balance}, 信用卡已消费={credit_card.balance}, 可用={credit_card.available_balance}")
+        cash_advance_tx, _ = transaction_service.create_transaction(
+            TransactionCreate(
+                type=TransactionType.TRANSFER,
+                amount=200.0,
+                account_id=credit_card.id,
+                to_account_id=bank.id,
+                note="信用卡取现200元",
+            )
+        )
+        bank = account_service.get_account(bank.id)
+        credit_card = account_service.get_account(credit_card.id)
+        print(f"✅ 信用卡转出: {cash_advance_tx.amount}元 (信用卡→银行卡)")
+        print(f"   转出后: 银行卡={bank.balance}, 信用卡已消费={credit_card.balance}, 可用={credit_card.available_balance}")
+        assert bank.balance == 64200.0, f"银行卡余额应为64200，实际{bank.balance}"
+        assert credit_card.balance == 900.0, f"信用卡负债应为900(700+200)，实际{credit_card.balance}"
+        assert credit_card.available_balance == 29100.0, f"可用额度应为29100，实际{credit_card.available_balance}"
+        print(f"   ✅ 信用卡转出后负债增加、可用额度下降，两个账户都对得上")
+
+        print_separator("11. 测试预算超支提醒 - 大笔餐饮支出")
         big_expense, alert = transaction_service.create_transaction(
             TransactionCreate(
                 type=TransactionType.EXPENSE,
@@ -202,16 +258,33 @@ def main():
         else:
             print(f"   无预算提醒")
 
-        print_separator("9. 查看预算执行情况")
+        print_separator("12. 查看预算执行情况")
         budgets = budget_service.list_budgets(current_year, current_month)
         for b in budgets:
+            status = "超支" if b.is_over_budget else "正常"
             print(
-                f"   [{b.is_over_budget and '超支' or '正常'}] "
-                f"{b.category_id}: 预算{b.budget_amount:.2f} / 已用{b.spent_amount:.2f} "
+                f"   [{status}] "
+                f"分类ID={b.category_id}: 预算{b.amount:.2f} / 已用{b.spent_amount:.2f} "
                 f"({b.spent_percentage:.1f}%) 剩余: {b.remaining_amount:.2f}"
             )
 
-        print_separator("10. 月度统计（从预聚合表高效查询，非全表扫描）")
+        print_separator("13. 标签筛选测试 - 查找带'午餐'标签的记录")
+        lunch_txs = transaction_service.list_transactions(tag="午餐")
+        print(f"   查询标签'午餐'，返回 {len(lunch_txs)} 条记录")
+        for t in lunch_txs:
+            print(f"     - 金额: {t.amount}, 标签: {t.tags}, 备注: {t.note}")
+        assert len(lunch_txs) == 1, f"午餐标签应返回1条，实际{len(lunch_txs)}"
+        assert lunch_txs[0].note == "中午吃牛肉面", "午餐标签筛选结果不正确"
+        print(f"   ✅ 标签筛选正确，不会混入没有该标签的记录")
+
+        all_txs = transaction_service.list_transactions()
+        no_tag_txs = [t for t in all_txs if t.type == TransactionType.TRANSFER]
+        lunch_in_all = [t for t in all_txs if "午餐" in (t.tags or [])]
+        print(f"   对照: 全部交易 {len(all_txs)} 条，其中转账 {len(no_tag_txs)} 条，含'午餐'标签 {len(lunch_in_all)} 条")
+        assert len(lunch_in_all) == 1, "转账记录不应包含'午餐'标签"
+        print(f"   ✅ 转账记录不会混入午餐标签筛选结果")
+
+        print_separator("14. 月度统计（从预聚合表高效查询，非全表扫描）")
         summary = stats_service.get_monthly_summary(current_year, current_month)
         print(f"📊 {current_year}年{current_month}月统计:")
         print(f"   总收入: {summary.total_income:.2f}")
@@ -230,15 +303,16 @@ def main():
                 f"/ 转入{a.transfer_in_total:.2f} / 转出{a.transfer_out_total:.2f}"
             )
 
-        print_separator("11. 删除交易测试 - 验证回滚逻辑")
+        print_separator("15. 删除交易测试 - 验证回滚逻辑")
         tx_to_delete = credit_tx.id
         print(f"   删除前: 信用卡已消费={credit_card.balance}")
         transaction_service.delete_transaction(tx_to_delete)
         credit_card = account_service.get_account(credit_card.id)
         print(f"   删除后: 信用卡已消费={credit_card.balance}")
+        assert credit_card.balance == 900.0 - 1200.0 + 500.0 - 200.0 + 1200.0 - 1200.0, "余额计算有误"
         print(f"   ✅ 删除交易后，账户余额正确回滚，月度统计同步更新")
 
-        print_separator("12. 验证月度统计一致性（删除交易后）")
+        print_separator("16. 验证月度统计一致性（删除交易后）")
         summary2 = stats_service.get_monthly_summary(current_year, current_month)
         print(f"   删除购物交易后总支出: {summary2.total_expense:.2f}")
         print(f"   (原总支出 {summary.total_expense:.2f} - 购物消费 1200.00 = 应得 {summary.total_expense - 1200:.2f})")

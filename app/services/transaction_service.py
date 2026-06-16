@@ -41,7 +41,10 @@ class TransactionService:
         self, account_type: AccountType, tx_type: TransactionType, is_source: bool
     ) -> float:
         if tx_type == TransactionType.TRANSFER:
-            return -1.0 if is_source else 1.0
+            if account_type == AccountType.CREDIT_CARD:
+                return 1.0 if is_source else -1.0
+            else:
+                return -1.0 if is_source else 1.0
 
         if account_type == AccountType.CREDIT_CARD:
             if tx_type == TransactionType.INCOME:

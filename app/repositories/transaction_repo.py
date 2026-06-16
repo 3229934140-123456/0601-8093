@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional
 
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, func
 from sqlalchemy.orm import Session
 
 from app.models.transaction import Transaction, TransactionType
@@ -56,6 +56,9 @@ class TransactionRepository:
             query = query.filter(Transaction.transacted_at >= start_date)
         if end_date is not None:
             query = query.filter(Transaction.transacted_at <= end_date)
+        if tag is not None:
+            je = func.json_each(Transaction.tags).table_valued("value", joins_to=Transaction)
+            query = query.filter(je.c.value == tag)
 
         query = query.order_by(Transaction.transacted_at.desc())
         return query.offset(skip).limit(limit).all()
